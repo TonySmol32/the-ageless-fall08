@@ -13,6 +13,18 @@
     />
   </head>
   <body>
+    <!-- RGB-сдвиг для CRT-эффекта: красный и сине-зелёный каналы слегка разведены по горизонтали -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+      <defs>
+        <filter id="crt-ca" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+          <feColorMatrix in="SourceGraphic" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r" />
+          <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" result="gb" />
+          <feOffset in="r" dx="1.2" dy="0" result="ro" />
+          <feOffset in="gb" dx="-1.2" dy="0" result="gbo" />
+          <feBlend in="ro" in2="gbo" mode="screen" />
+        </filter>
+      </defs>
+    </svg>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

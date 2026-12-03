@@ -20,6 +20,8 @@ export interface LayerState {
   name: string;
   src?: string;
   frames?: { src: string; pause: number }[];
+  /** процедурный свет (замена запечённого в кадры мерцания): сейчас только "monitor" */
+  light?: "monitor";
   loop?: boolean;
   color?: string;
   text?: string;
@@ -612,6 +614,11 @@ export class Engine {
       .map((f) => ({ src: f.r!.src, pause: f.pause }));
     if (!frames.length) return null;
     def = def as Extract<typeof def, { kind: "anim" }>;
+    // «стрим»: 4 слегка перерисованные картинки подряд давали дрожание всей сцены.
+    // Берём один кадр, а мерцание монитора рисуется светом (CSS), а не сменой картинок.
+    if (name === "stream_loop" && frames.length > 1) {
+      return { ...base, src: frames[Math.min(1, frames.length - 1)].src, light: "monitor" };
+    }
     return { ...base, src: frames[0].src, frames, loop: def.loop };
   }
 

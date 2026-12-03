@@ -5,49 +5,58 @@ export function FilmOverlay({ intensity = 1 }: { intensity?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current!;
-    const W = 384;
-    const H = 216;
+    const W = 480;
+    const H = 270;
     c.width = W;
     c.height = H;
     const ctx = c.getContext("2d")!;
-    const img = ctx.createImageData(W, H);
+    // зерно генерируется один раз (8 кадров), а не 130 000 раз в секунду
+    const frames = Array.from({ length: 8 }, () => {
+      const img = ctx.createImageData(W, H);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        // сумма двух равномерных — «мягкое» зерно без резких пикселей
+        const v = (Math.random() + Math.random()) * 127.5;
+        d[i] = d[i + 1] = d[i + 2] = v;
+        d[i + 3] = 22 * intensity;
+      }
+      return img;
+    });
     let alive = true;
     let last = 0;
+    let prev = -1;
     let scratchX = -1;
     let scratchLife = 0;
     const draw = (now: number) => {
       if (!alive) return;
       requestAnimationFrame(draw);
-      if (now - last < 1000 / 14) return;
+      if (now - last < 1000 / 12) return;
       last = now;
-      const d = img.data;
-      for (let i = 0; i < d.length; i += 4) {
-        const v = Math.random() * 255;
-        d[i] = d[i + 1] = d[i + 2] = v;
-        d[i + 3] = 20 * intensity;
-      }
-      ctx.putImageData(img, 0, 0);
+      let f = Math.floor(Math.random() * frames.length);
+      if (f === prev) f = (f + 1) % frames.length;
+      prev = f;
+      ctx.putImageData(frames[f], 0, 0);
       // пылинки
-      const specks = 2 + Math.floor(Math.random() * 4);
+      const specks = 1 + Math.floor(Math.random() * 3);
       for (let s = 0; s < specks; s++) {
-        ctx.fillStyle = Math.random() > 0.5 ? "rgba(255,240,210,.45)" : "rgba(10,5,0,.5)";
-        const r = Math.random() * 1.4 + 0.3;
+        ctx.fillStyle = Math.random() > 0.5 ? "rgba(255,240,210,.4)" : "rgba(10,5,0,.42)";
+        const r = Math.random() * 1.1 + 0.3;
         ctx.beginPath();
         ctx.arc(Math.random() * W, Math.random() * H, r, 0, 6.283);
         ctx.fill();
       }
       // волосок / царапина
-      if (scratchLife <= 0 && Math.random() < 0.05) {
+      if (scratchLife <= 0 && Math.random() < 0.04) {
         scratchX = Math.random() * W;
         scratchLife = 2 + Math.floor(Math.random() * 3);
       }
       if (scratchLife > 0) {
         scratchLife--;
-        ctx.strokeStyle = "rgba(255,235,200,.28)";
-        ctx.lineWidth = 0.7;
+        ctx.strokeStyle = "rgba(255,235,200,.22)";
+        ctx.lineWidth = 0.6;
         ctx.beginPath();
         ctx.moveTo(scratchX, 0);
-        ctx.lineTo(scratchX + (Math.random() - 0.5) * 3, H);
+        ctx.lineTo(scratchX + (Math.random() - 0.5) * 2, H);
         ctx.stroke();
       }
     };

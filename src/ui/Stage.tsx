@@ -1,6 +1,7 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { atlToKeyframes } from "../engine/atl";
-import { getMask } from "../engine/assets";
+import { getMask, keyOfSrc, PASTED_ITEMS } from "../engine/assets";
+import type { HotspotData } from "../engine/glow";
 import type { ActiveTransition, LayerState, ResolvedNode, StageState } from "../engine/runtime";
 import { RichText, parseRich } from "./rich";
 import { sfx } from "./audio";
@@ -73,13 +74,25 @@ const LayerView = memo(function LayerView({ layer, frozen }: { layer: LayerState
   }
 
   return (
-    <div ref={ref} className={`layer ${isBg ? "layer-bg" : "layer-sprite"} ${fxClass} ${layer.fx.includes("origin-bottom") ? "origin-b" : ""}`}>
+    <div
+      ref={ref}
+      className={`layer ${isBg ? "layer-bg" : "layer-sprite"} ${fxClass} ${layer.fx.includes("origin-bottom") ? "origin-b" : ""} ${
+        layer.anim && !frozen ? "layer-anim" : ""
+      }`}
+    >
       {layer.kind === "color" ? (
         <div className="absolute inset-0" style={{ background: layer.color }} />
       ) : layer.frames ? (
         <FrameImg frames={layer.frames} loop={layer.loop} />
       ) : (
         <img src={layer.src} className="layer-img" draggable={false} alt="" />
+      )}
+      {layer.light === "monitor" && (
+        <div className="light-monitor" aria-hidden>
+          <i className="lm-wall" />
+          <i className="lm-face" />
+          <i className="lm-body" />
+        </div>
       )}
     </div>
   );
@@ -263,9 +276,42 @@ function renderButtons(nodes: ResolvedNode[], onActivate: (i: number) => void, t
   });
 }
 
+function GlowCanvas({ frame, className }: { frame: ImageData; className: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const c = ref.current!;
+    c.width = frame.width;
+    c.height = frame.height;
+    c.getContext("2d")!.putImageData(frame, 0, 0);
+  }, [frame]);
+  return <canvas ref={ref} className={className} />;
+}
+
+/** Подсветка предмета: тонкая кромка + гало снаружи (строится из маски), сам предмет не перерисовывается. */
+function Hotspot({ src, data, hot }: { src: string; data?: HotspotData; hot: boolean }) {
+  const pasted = PASTED_ITEMS.has(keyOfSrc(src) ?? "");
+  return (
+    <div className={`hs ${hot ? "hs-on" : ""}`}>
+      {pasted && <img src={src} className="layer-img" draggable={false} alt="" />}
+      {data && (
+        <>
+          <div className="hs-idle">
+            <div className="hs-pulse">
+              <GlowCanvas frame={data.idle} className="hs-canvas" />
+            </div>
+          </div>
+          <div className="hs-hot">
+            <GlowCanvas frame={data.hot} className="hs-canvas" />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function ScreenOverlay({ nodes, onActivate }: { nodes: ResolvedNode[]; onActivate: (i: number) => void }) {
   const spots = collect(nodes);
-  const [masks, setMasks] = useState<Record<number, { w: number; h: number; data: Uint8ClampedArray }>>({});
+  const [masks, setMasks] = useState<Record<number, HotspotData>>({});
   const [hover, setHover] = useState<number | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
 
@@ -304,9 +350,7 @@ export function ScreenOverlay({ nodes, onActivate }: { nodes: ResolvedNode[]; on
     <>
       <div className="absolute inset-0" style={{ zIndex: 20 }}>
         {spots.map((s) => (
-          <div key={s.idx} className={`layer hotspot ${hover === s.idx ? "hot" : ""}`} style={{ pointerEvents: "none" }}>
-            <img src={s.src} className="layer-img" draggable={false} alt="" />
-          </div>
+          <Hotspot key={s.idx} src={s.src!} data={masks[s.idx!]} hot={hover === s.idx} />
         ))}
       </div>
       <div

@@ -1,3 +1,5 @@
+import { buildHotspot, type HotspotData } from "./glow";
+
 /** Все изображения (WebP) вшиваются в сборку. Ключ — нормализованное имя файла. */
 const modules = import.meta.glob("../assets/img/*.webp", { eager: true, query: "?url", import: "default" }) as Record<
   string,
@@ -9,6 +11,19 @@ for (const [path, url] of Object.entries(modules)) {
   const key = path.split("/").pop()!.replace(/\.webp$/, "");
   ASSETS[key] = url;
 }
+
+/** Дубликаты (одинаковые файлы) не хранятся дважды — только алиасы на один ассет. */
+const ALIASES: Record<string, string> = {
+  larek1: "larek",
+  night_center: "city",
+  park: "background",
+  ostapark: "bus_stop",
+  parkmarket: "minimarket",
+};
+for (const [alias, key] of Object.entries(ALIASES)) if (ASSETS[key]) ASSETS[alias] = ASSETS[key];
+
+/** Предметы, которых нет на фоне сцены: их нужно рисовать, а не только подсвечивать. */
+export const PASTED_ITEMS = new Set(["zapiska1", "kalendar1"]);
 
 export function assetKey(file: string): string {
   return file
@@ -59,27 +74,18 @@ export function preload(src: string): Promise<void> {
   return img.decode ? img.decode().catch(() => undefined) : Promise.resolve();
 }
 
-/** Маска прозрачности для hit-test интерактивных предметов */
-const masks = new Map<string, Promise<{ w: number; h: number; data: Uint8ClampedArray }>>();
+/** Маска предмета для hit-test + готовая подсветка (строится один раз и кэшируется) */
+const hotspots = new Map<string, Promise<HotspotData>>();
 export function getMask(src: string) {
-  let p = masks.get(src);
+  let p = hotspots.get(src);
   if (!p) {
     p = new Promise((resolve, reject) => {
       const img = new Image();
-      img.onload = () => {
-        const w = 480;
-        const h = Math.round((img.naturalHeight / img.naturalWidth) * w);
-        const c = document.createElement("canvas");
-        c.width = w;
-        c.height = h;
-        const ctx = c.getContext("2d", { willReadFrequently: true })!;
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve({ w, h, data: ctx.getImageData(0, 0, w, h).data });
-      };
+      img.onload = () => resolve(buildHotspot(img));
       img.onerror = reject;
       img.src = src;
     });
-    masks.set(src, p);
+    hotspots.set(src, p);
   }
   return p;
 }

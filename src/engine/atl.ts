@@ -177,14 +177,17 @@ export function atlToKeyframes(r: ResolvedAtl, u: number): { frames: AnimKeyfram
   }
   const frames: AnimKeyframe[] = [];
   let t = 0;
-  const easingOf = (e: AtlStep["ease"]) =>
-    e === "linear" ? "linear" : e === "ease" ? "ease-in-out" : e === "in" ? "ease-in" : "ease-out";
+  // «linear» из Ren'Py даёт механичное движение: плавные наезды и покачивания смягчаем
+  // синусоидальным easing, а быстрые встряски (< 0.3 c) оставляем линейными.
+  const SMOOTH = "cubic-bezier(0.37, 0, 0.63, 1)";
+  const easingOf = (e: AtlStep["ease"], dur: number) =>
+    e === "linear" ? (dur >= 0.3 ? SMOOTH : "linear") : e === "ease" ? SMOOTH : e === "in" ? "ease-in" : "ease-out";
   let pendingEase = "linear";
   frames.push(snap("linear", 0));
   for (; idx < r.steps.length; idx++) {
     const s = r.steps[idx];
-    frames[frames.length - 1].easing = easingOf(s.ease);
-    pendingEase = easingOf(s.ease);
+    frames[frames.length - 1].easing = easingOf(s.ease, s.dur);
+    pendingEase = easingOf(s.ease, s.dur);
     apply(s.props);
     t += s.dur;
     frames.push(snap(pendingEase, t));
