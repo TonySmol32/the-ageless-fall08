@@ -4,6 +4,7 @@ import { parseProgram } from "./engine/parser";
 import { Engine, type HistoryEntry } from "./engine/runtime";
 import { Choices, DialogueBox, QuickMenu, type DialogueHandle } from "./ui/Dialogue";
 import { FilmOverlay } from "./ui/Effects";
+import { PhoneLayer } from "./ui/Phone";
 import {
   Cutscene,
   EndCard,
@@ -108,6 +109,16 @@ export default function App() {
     };
   }, []);
 
+  // --- MainMenu() из сценария ---
+  useEffect(() => {
+    engine.onMainMenu = () => {
+      setOverlay(null);
+      setAuto(false);
+      setSkip(false);
+      setScreen("title");
+    };
+  }, []);
+
   // --- «прочитано» ----------------------------------------------------------------------
   const sayId = view.say?.id;
   useEffect(() => {
@@ -126,7 +137,7 @@ export default function App() {
     if (!skipping) return;
     const t = setInterval(() => {
       const v = engine.getView();
-      if (v.menu || v.screen || v.ended) {
+      if (v.menu || v.screen || v.phone?.pending || v.ended) {
         setSkip(false);
         return;
       }
@@ -164,7 +175,7 @@ export default function App() {
     setSkip(false);
     setScreen("title");
   };
-  const canSave = !!(view.say || view.menu || view.screen || view.clickToContinue);
+  const canSave = !!(view.say || view.menu || view.screen || view.clickToContinue || view.phone?.pending);
   const doSave = (id: string) => {
     if (!canSave) return;
     const v = engine.getView();
@@ -269,6 +280,7 @@ export default function App() {
               <div ref={innerRef} className="stage-inner">
                 <StageLayers stage={view.stage} />
                 {view.transition && <TransitionLayer key={view.transition.id} t={view.transition} />}
+                {view.phone && <PhoneLayer phone={view.phone} onAct={engine.phoneAct} />}
                 {view.screen && <ScreenOverlay key={view.screen.name + view.rev} nodes={view.screen.nodes} onActivate={engine.activate} />}
               </div>
             </div>

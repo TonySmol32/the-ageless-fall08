@@ -55,8 +55,27 @@ export interface ResolvedNode {
   props: Record<string, string>;
   children?: ResolvedNode[];
 }
+/** Старый кнопочный телефон поверх сцены (см. ui/Phone.tsx) */
+export interface PhoneContact {
+  id: string;
+  name: string;
+  sub: string;
+}
+export interface PhoneState {
+  /** list — список контактов, card — один контакт, call — идёт вызов/разговор, off — экран погас */
+  mode: "list" | "card" | "call" | "off";
+  items: PhoneContact[];
+  index: number;
+  title: string;
+  sub: string;
+  /** ring — гудки, talk — разговор, end — вызов завершён */
+  status: "ring" | "talk" | "end" | "";
+  /** ждём нажатия игрока (кнопка вызова / выбор в списке) */
+  pending: boolean;
+}
 export interface View {
   stage: StageState;
+  phone: PhoneState | null;
   transition: ActiveTransition | null;
   say: { name: string | null; color?: string; italic: boolean; text: string; id: string } | null;
   menu: { caption?: string; items: { text: string; index: number }[] } | null;
@@ -195,6 +214,7 @@ export class Engine {
   private resolver: ((v: number) => void) | null = null;
   private skipTimer: (() => void) | null = null;
   private stage: StageState = { bg: null, layers: [] };
+  private phone: PhoneState | null = null;
   private shown: StageState = { bg: null, layers: [] };
   private seqCounter = 0;
   private transId = 0;
@@ -206,6 +226,7 @@ export class Engine {
   view: View;
   fast = false;
   onPending?: (save: SaveData) => void;
+  onMainMenu?: () => void;
 
   constructor(prog: Program) {
     this.prog = prog;
@@ -224,6 +245,7 @@ export class Engine {
   private blankView(): View {
     return {
       stage: this.stage,
+      phone: this.phone,
       transition: null,
       say: null,
       menu: null,
@@ -237,7 +259,7 @@ export class Engine {
   }
 
   private publish(patch: Partial<View> = {}, keepShown = false) {
-    this.view = { ...this.view, ...patch, stage: this.stage, rev: ++this.rev };
+    this.view = { ...this.view, ...patch, stage: this.stage, phone: this.phone, rev: ++this.rev };
     if (!keepShown) this.shown = this.stage;
     this.listeners.forEach((l) => l());
   }
@@ -268,6 +290,7 @@ export class Engine {
     this.target = this.inputs.length;
     this.history = [];
     this.stage = { bg: null, layers: [] };
+    this.phone = null;
     this.shown = this.stage;
     this.view = this.blankView();
     this.initStore();
@@ -416,6 +439,12 @@ export class Engine {
         hide: async (tag: string) => self.hideTag(tag),
         movie_cutscene: (file: string) => self.cutscene(String(file)),
         notify: async () => undefined,
+        /** телефон: выбор контакта / нажатие «Вызов». Возвращает номер выбранного контакта. */
+        phone_dial: (items: unknown, locked?: unknown, start?: unknown) =>
+          self.phoneDial($py.iter(items).map(String), truthy(locked), Number(start ?? 0)),
+        /** телефон: идёт вызов. status — ring | talk | end */
+        phone_call: async (title: unknown, sub: unknown, status: unknown) => self.phoneCall(String(title), String(sub ?? ""), String(status ?? "talk")),
+        phone_hide: async () => self.phoneHide(),
         jump: async (t: string) => {
           throw new JumpSig(t);
         },
@@ -556,9 +585,62 @@ export class Engine {
     await Promise.all([...srcs].map(preload));
   }
 
+  // ---- телефон ----------------------------------------------------------------------------
+  async phoneDial(raw: string[], locked: boolean, start: number): Promise<number> {
+    const items: PhoneContact[] = raw.map((r) => {
+      const [id, name, sub] = r.split("|");
+      return { id, name: name ?? id, sub: sub ?? "" };
+    });
+    const index = Math.max(0, Math.min(items.length - 1, start || 0));
+    this.phone = {
+      mode: locked ? "card" : "list",
+      items,
+      index,
+      title: items[index]?.name ?? "",
+      sub: items[index]?.sub ?? "",
+      status: "",
+      pending: true,
+    };
+    return this.interact("phone", {});
+  }
+
+  async phoneCall(title: string, sub: string, status: string) {
+    this.phone = {
+      mode: "call",
+      items: [],
+      index: 0,
+      title,
+      sub,
+      status: status === "ring" ? "ring" : status === "end" ? "end" : "talk",
+      pending: false,
+    };
+    if (this.replaying) return;
+    this.publish();
+    // гудки и «трубку положили» занимают время, разговор — нет
+    if (status === "ring") await this.wait(2.6);
+    else if (status === "end") await this.wait(1.1);
+  }
+
+  async phoneHide() {
+    if (!this.phone) return;
+    this.phone = null;
+    if (this.replaying) return;
+    this.publish();
+  }
+
+  phoneAct = (i: number) => {
+    if (!this.view.phone?.pending) return;
+    if (this.phone) this.phone = { ...this.phone, pending: false };
+    this.view = { ...this.view, phone: this.phone };
+    this.respond(i);
+  };
+
   // ---- реплики --------------------------------------------------------------------------
   private charOf(who: string | null): ResolvedChar {
     if (!who) return { name: null, italic: false };
+    // «alias_<тег>» — подмена отображаемого персонажа после знакомства (Студентка → Света)
+    const alias = this.store["alias_" + who];
+    if (typeof alias === "string" && this.prog.characters.has(alias)) who = alias;
     const c = this.prog.characters.get(who);
     if (!c) return { name: who, italic: false };
     return { name: c.name, color: c.color, italic: !!c.italic };
@@ -832,6 +914,12 @@ export class Engine {
         const idx = await this.interact("screen", { screen: { name: s.name, nodes: resolved } });
         const act = actions[idx];
         if (act?.kind === "jump") throw new JumpSig(act.target);
+        if (act?.kind === "mainmenu") {
+          // как MainMenu() в Ren'Py: выход в главное меню, а не «возврат по стеку вызовов»
+          this.onMainMenu?.();
+          this.stop();
+          throw new Abort();
+        }
         break;
       }
       case "menu": {

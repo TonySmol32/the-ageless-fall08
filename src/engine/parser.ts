@@ -52,7 +52,7 @@ export interface ScreenNode {
   type: "image" | "text" | "if" | "box" | "add";
   /** imagebutton */
   idle?: string;
-  action?: { kind: "jump"; target: string } | { kind: "return" } | null;
+  action?: { kind: "jump"; target: string } | { kind: "return" } | { kind: "mainmenu" } | null;
   /** textbutton */
   label?: string;
   props: Record<string, string>;
@@ -351,6 +351,7 @@ class Parser {
     let m: RegExpMatchArray | null;
     if ((m = v.match(/^Jump\(\s*["'](.+?)["']\s*\)$/))) return { kind: "jump", target: m[1] };
     if (/^Return\(/.test(v)) return { kind: "return" };
+    if (/^MainMenu\(/.test(v)) return { kind: "mainmenu" };
     return null;
   }
 

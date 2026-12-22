@@ -142,6 +142,12 @@ export const sfx = {
     noise(0.1, 0.1, 500);
   },
   whoosh: () => noise(0.5, 0.04, 900),
+  /** нажатие кнопки старого телефона */
+  keypress: () => blip(760, 0.045, "square", 0.03),
+  /** гудок/рингтон старой трубки: две короткие «пищалки» */
+  ring: () => {
+    [0, 0.16, 0.5, 0.66].forEach((t, i) => setTimeout(() => blip(i % 2 ? 1480 : 1244, 0.11, "square", 0.028), t * 1000));
+  },
 };
 
 export function unlockAudio() {
